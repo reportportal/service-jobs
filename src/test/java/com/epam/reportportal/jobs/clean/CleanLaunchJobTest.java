@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
@@ -56,6 +57,8 @@ class CleanLaunchJobTest {
         indexerServiceClient, searchEngineClient));
     lenient().doReturn(Map.of(PROJECT_ID, Duration.ofDays(30)))
         .when(job).getProjectsWithAttribute(BaseCleanJob.KEEP_LAUNCHES);
+    lenient().when(namedParameterJdbcTemplate.queryForList(contains("launch_type = 'MANUAL'"),
+        anyMap(), eq(Long.class))).thenReturn(List.of());
   }
 
   @Test
@@ -88,6 +91,38 @@ class CleanLaunchJobTest {
     verify(searchEngineClient).deleteLogsByLaunchIdAndProjectId(10L, PROJECT_ID);
     verify(searchEngineClient).deleteLogsByLaunchIdAndProjectId(20L, PROJECT_ID);
     verify(cleanLogJob).removeLogs();
+  }
+
+  @Test
+  void executeRemovesTmsDataOfDeletedLaunchesAttachmentsFirst() throws Exception {
+    when(namedParameterJdbcTemplate.queryForList(eq(selectQuery()), anyMap(), eq(Long.class)))
+        .thenReturn(List.of(10L, 20L));
+    when(namedParameterJdbcTemplate.queryForList(contains("launch_type = 'MANUAL'"), anyMap(),
+        eq(Long.class))).thenReturn(List.of(20L));
+    when(namedParameterJdbcTemplate.update(anyString(), anyMap())).thenReturn(2);
+
+    job.execute();
+
+    InOrder order = inOrder(namedParameterJdbcTemplate);
+    order.verify(namedParameterJdbcTemplate)
+        .update(DELETE_LAUNCH_QUERY, Map.of("ids", List.of(10L, 20L)));
+    Map<String, Object> ids = Map.of("ids", List.of(20L));
+    order.verify(namedParameterJdbcTemplate).update(contains("INSERT INTO attachment_deletion"), eq(ids));
+    order.verify(namedParameterJdbcTemplate).update(contains("DELETE FROM tms_test_case_execution_comment"), eq(ids));
+    order.verify(namedParameterJdbcTemplate).update(contains("DELETE FROM tms_step_execution"), eq(ids));
+    order.verify(namedParameterJdbcTemplate).update(contains("DELETE FROM tms_test_folder_test_item"), eq(ids));
+    order.verify(namedParameterJdbcTemplate).update(contains("DELETE FROM tms_test_case_execution WHERE"), eq(ids));
+  }
+
+  @Test
+  void executeWithoutManualLaunchesDoesNotTouchTmsData() throws Exception {
+    when(namedParameterJdbcTemplate.queryForList(eq(selectQuery()), anyMap(), eq(Long.class)))
+        .thenReturn(List.of(10L));
+    when(namedParameterJdbcTemplate.update(anyString(), anyMap())).thenReturn(1);
+
+    job.execute();
+
+    verify(namedParameterJdbcTemplate, never()).update(contains("tms_"), anyMap());
   }
 
   @Test
