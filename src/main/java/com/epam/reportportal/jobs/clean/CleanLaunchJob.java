@@ -36,6 +36,22 @@ public class CleanLaunchJob extends BaseCleanJob {
       "DELETE FROM clusters WHERE clusters.launch_id IN (:ids);";
   private static final String DELETE_LAUNCH_QUERY = "DELETE FROM launch WHERE id IN (:ids);";
   /**
+   * Moves attachments of the launches to attachment_deletion, so the files are removed from the storage by
+   * {@link CleanStorageJob}. The attachment table has no foreign key to launch, so its rows are not removed with the
+   * launch.
+   */
+  private static final String MOVE_ATTACHMENTS_QUERY =
+      """
+      WITH moved_rows AS (
+        DELETE FROM attachment
+        WHERE launch_id IN (:ids)
+        RETURNING id, file_id, thumbnail_id, creation_date
+      )
+      INSERT INTO attachment_deletion (id, file_id, thumbnail_id, creation_attachment_date, deletion_date)
+      SELECT id, file_id, thumbnail_id, creation_date, NOW() AT TIME ZONE 'UTC'
+      FROM moved_rows
+      """;
+  /**
    * Moves attachments of the launches' TMS test executions to attachment_deletion, so the files are removed from the
    * storage by {@link CleanStorageJob}. The link rows are removed by the cascade from tms_attachment.
    */
@@ -113,6 +129,7 @@ public class CleanLaunchJob extends BaseCleanJob {
         LOGGER.info("Delete {} launches for project {}", deleted, projectId);
         // to avoid an error message in the analyzer log, doesn't find the index
         if (deleted > 0) {
+          moveAttachments(launchIds, projectId);
           indexerServiceClient.removeFromIndexLessThanLaunchDate(projectId, lessThanDate);
           LOGGER.info("Send message for deletion to analyzer for project {}", projectId);
           deleteLogsFromSearchEngineByLaunchIdsAndProjectId(launchIds, projectId);
@@ -159,6 +176,11 @@ public class CleanLaunchJob extends BaseCleanJob {
     final int executions = namedParameterJdbcTemplate.update(DELETE_TMS_EXECUTIONS_QUERY, params);
     LOGGER.info("Removed {} TMS executions and moved {} TMS attachments to the deletion table for project {}",
         executions, attachments, projectId);
+  }
+
+  private void moveAttachments(List<Long> launchIds, Long projectId) {
+    final int moved = namedParameterJdbcTemplate.update(MOVE_ATTACHMENTS_QUERY, Map.of(IDS_PARAM, launchIds));
+    LOGGER.info("Moved {} attachments of deleted launches to the deletion table for project {}", moved, projectId);
   }
 
   private void deleteClusters(List<Long> launchIds) {

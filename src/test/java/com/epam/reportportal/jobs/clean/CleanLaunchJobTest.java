@@ -86,6 +86,8 @@ class CleanLaunchJobTest {
         .update(DELETE_CLUSTER_QUERY, Map.of("ids", List.of(10L, 20L)));
     order.verify(namedParameterJdbcTemplate)
         .update(DELETE_LAUNCH_QUERY, Map.of("ids", List.of(10L, 20L)));
+    order.verify(namedParameterJdbcTemplate).update(contains("DELETE FROM attachment\n"),
+        eq(Map.of("ids", List.of(10L, 20L))));
     verify(indexerServiceClient).removeFromIndexLessThanLaunchDate(eq(PROJECT_ID),
         any(LocalDateTime.class));
     verify(searchEngineClient).deleteLogsByLaunchIdAndProjectId(10L, PROJECT_ID);
