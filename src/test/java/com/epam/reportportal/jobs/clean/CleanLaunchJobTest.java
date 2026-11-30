@@ -94,7 +94,7 @@ class CleanLaunchJobTest {
   }
 
   @Test
-  void executeRemovesTmsDataOfDeletedLaunchesAttachmentsFirst() throws Exception {
+  void executeRemovesTmsDataOfManualLaunchesBeforeDeletingLaunches() throws Exception {
     when(namedParameterJdbcTemplate.queryForList(eq(selectQuery()), anyMap(), eq(Long.class)))
         .thenReturn(List.of(10L, 20L));
     when(namedParameterJdbcTemplate.queryForList(contains("launch_type = 'MANUAL'"), anyMap(),
@@ -104,14 +104,14 @@ class CleanLaunchJobTest {
     job.execute();
 
     InOrder order = inOrder(namedParameterJdbcTemplate);
-    order.verify(namedParameterJdbcTemplate)
-        .update(DELETE_LAUNCH_QUERY, Map.of("ids", List.of(10L, 20L)));
     Map<String, Object> ids = Map.of("ids", List.of(20L));
     order.verify(namedParameterJdbcTemplate).update(contains("INSERT INTO attachment_deletion"), eq(ids));
     order.verify(namedParameterJdbcTemplate).update(contains("DELETE FROM tms_test_case_execution_comment"), eq(ids));
     order.verify(namedParameterJdbcTemplate).update(contains("DELETE FROM tms_step_execution"), eq(ids));
     order.verify(namedParameterJdbcTemplate).update(contains("DELETE FROM tms_test_folder_test_item"), eq(ids));
     order.verify(namedParameterJdbcTemplate).update(contains("DELETE FROM tms_test_case_execution WHERE"), eq(ids));
+    order.verify(namedParameterJdbcTemplate)
+        .update(DELETE_LAUNCH_QUERY, Map.of("ids", List.of(10L, 20L)));
   }
 
   @Test

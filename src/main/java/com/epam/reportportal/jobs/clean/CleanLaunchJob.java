@@ -103,15 +103,16 @@ public class CleanLaunchJob extends BaseCleanJob {
         final List<Long> launchIds = allLaunchIds.subList(i, Math.min(i + batchSize, allLaunchIds.size()));
         // launch rows are deleted below, so the manual ones have to be selected before that
         final List<Long> manualLaunchIds = getManualLaunchIds(launchIds);
+        // the launch delete cascades to the TMS executions and their attachment links, so it has to go last
+        if (!manualLaunchIds.isEmpty()) {
+          removeTmsData(manualLaunchIds, projectId);
+        }
         deleteClusters(launchIds);
         final int deleted = namedParameterJdbcTemplate.update(DELETE_LAUNCH_QUERY,
             Map.of(IDS_PARAM, launchIds));
         LOGGER.info("Delete {} launches for project {}", deleted, projectId);
         // to avoid an error message in the analyzer log, doesn't find the index
         if (deleted > 0) {
-          if (!manualLaunchIds.isEmpty()) {
-            removeTmsData(manualLaunchIds, projectId);
-          }
           indexerServiceClient.removeFromIndexLessThanLaunchDate(projectId, lessThanDate);
           LOGGER.info("Send message for deletion to analyzer for project {}", projectId);
           deleteLogsFromSearchEngineByLaunchIdsAndProjectId(launchIds, projectId);
@@ -144,9 +145,10 @@ public class CleanLaunchJob extends BaseCleanJob {
   }
 
   /**
-   * Removes the TMS data of the deleted manual launches. The tables have no foreign key to launch, so nothing is
-   * removed by the cascade. Attachments go first, as they are found through the executions, and their links are removed
-   * by the cascade from tms_attachment.
+   * Removes the TMS data of manual launches that are about to be deleted. It must run before the launch delete: that
+   * delete cascades to tms_test_case_execution and from there to the comments and their attachment links, after which
+   * the tms_attachment rows can no longer be found and would stay in the table and in the storage. Attachments go first,
+   * as they are found through the executions, and their links are removed by the cascade from tms_attachment.
    */
   private void removeTmsData(List<Long> launchIds, Long projectId) {
     final Map<String, Object> params = Map.of(IDS_PARAM, launchIds);
