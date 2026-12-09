@@ -18,7 +18,10 @@ public class CalculateAllocatedStorageJob extends BaseJob {
 
   private static final String SELECT_PROJECT_IDS_QUERY = "SELECT id FROM project ORDER BY id";
   private static final String SELECT_FILE_SIZE_SUM_BY_PROJECT_ID_QUERY =
-      "SELECT coalesce(sum(file_size), 0) FROM attachment WHERE attachment.project_id = ?";
+      """
+      SELECT coalesce((SELECT sum(file_size) FROM attachment WHERE project_id = ?), 0)
+           + coalesce((SELECT sum(file_size) FROM tms_attachment WHERE project_id = ?), 0)
+      """;
   private static final String UPDATE_ALLOCATED_STORAGE_BY_PROJECT_ID_QUERY =
       "UPDATE project SET allocated_storage = ? WHERE id = ?";
 
@@ -50,7 +53,7 @@ public class CalculateAllocatedStorageJob extends BaseJob {
 
   private Long getAllocatedStorage(Long projectId) {
     return jdbcTemplate.queryForObject(SELECT_FILE_SIZE_SUM_BY_PROJECT_ID_QUERY, Long.class,
-        projectId);
+        projectId, projectId);
   }
 
   private void updateAllocatedStorage(Long allocatedStorage, Long projectId) {

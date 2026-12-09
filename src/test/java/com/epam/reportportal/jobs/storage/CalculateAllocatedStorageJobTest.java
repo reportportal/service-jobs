@@ -24,7 +24,10 @@ class CalculateAllocatedStorageJobTest {
   private static final ThreadPoolTaskExecutor taskExecutor = new ThreadPoolTaskExecutor();
   private static final String SELECT_PROJECT_IDS_QUERY = "SELECT id FROM project ORDER BY id";
   private static final String SELECT_FILE_SIZE_SUM_BY_PROJECT_ID_QUERY =
-      "SELECT coalesce(sum(file_size), 0) FROM attachment WHERE attachment.project_id = ?";
+      """
+      SELECT coalesce((SELECT sum(file_size) FROM attachment WHERE project_id = ?), 0)
+           + coalesce((SELECT sum(file_size) FROM tms_attachment WHERE project_id = ?), 0)
+      """;
   private static final String UPDATE_ALLOCATED_STORAGE_BY_PROJECT_ID_QUERY =
       "UPDATE project SET allocated_storage = ? WHERE id = ?";
 
@@ -55,12 +58,12 @@ class CalculateAllocatedStorageJobTest {
 
     when(jdbcTemplate.queryForList(SELECT_PROJECT_IDS_QUERY, Long.class)).thenReturn(projectIds);
     when(jdbcTemplate.queryForObject(eq(SELECT_FILE_SIZE_SUM_BY_PROJECT_ID_QUERY), eq(Long.class),
-        anyLong())).thenReturn(1000L);
+        anyLong(), anyLong())).thenReturn(1000L);
 
 		calculateAllocatedStorageJob.execute();
 
     verify(jdbcTemplate, times(2)).queryForObject(eq(SELECT_FILE_SIZE_SUM_BY_PROJECT_ID_QUERY),
-        eq(Long.class), anyLong());
+        eq(Long.class), anyLong(), anyLong());
 
     final ArgumentCaptor<Long> projectIdCaptor = ArgumentCaptor.forClass(Long.class);
     verify(jdbcTemplate, times(2)).update(eq(UPDATE_ALLOCATED_STORAGE_BY_PROJECT_ID_QUERY),
