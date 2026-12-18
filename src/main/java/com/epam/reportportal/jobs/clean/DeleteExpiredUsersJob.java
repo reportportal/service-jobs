@@ -30,9 +30,10 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import lombok.Getter;
+import lombok.Setter;
+import lombok.extern.slf4j.Slf4j;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -45,16 +46,16 @@ import org.springframework.stereotype.Service;
 import org.springframework.util.CollectionUtils;
 
 /**
- * Deleting Users and their personal organizations by retention policy. Personal organizations and
- * their projects are cascade deleted when users are deleted.
+ * Deleting Users and their personal organizations by retention policy. Personal organizations and their projects are
+ * cascade deleted when users are deleted.
  *
  * @author Andrei Piankouski
  */
+@Slf4j
 @Service
 @ConditionalOnProperty(prefix = "rp.environment.variable", name = "clean.expiredUser.retentionPeriod")
 public class DeleteExpiredUsersJob extends BaseJob {
 
-  public static final Logger LOGGER = LoggerFactory.getLogger(DeleteExpiredUsersJob.class);
   public static final String USER_IDS = "userIds";
 
   private final NamedParameterJdbcTemplate namedParameterJdbcTemplate;
@@ -151,7 +152,7 @@ public class DeleteExpiredUsersJob extends BaseJob {
   @SchedulerLock(name = "deleteExpiredUsers", lockAtMostFor = "24h")
   public void execute() {
     if (ValidationUtil.isInvalidRetentionPeriod(retentionPeriod)) {
-      LOGGER.info("No users are deleted");
+      log.info("No users are deleted");
       return;
     }
 
@@ -164,7 +165,7 @@ public class DeleteExpiredUsersJob extends BaseJob {
     deleteUsersByIds(userIds);
     publishEmailNotificationEvents(getUserEmails(users));
 
-    LOGGER.info("{} - users was deleted due to retention policy", userIds.size());
+    log.info("{} - users was deleted due to retention policy", userIds.size());
   }
 
   private void deleteUsersPhoto(List<Long> userIds) {
@@ -179,7 +180,7 @@ public class DeleteExpiredUsersJob extends BaseJob {
       try {
         dataStore.deleteAll(userAttachments);
       } catch (Exception e) {
-        LOGGER.error("Failed to delete users photo from data storage: {}", userAttachments, e);
+        log.error("Failed to delete users photo from data storage: {}", userAttachments, e);
       }
     }
   }
@@ -287,47 +288,19 @@ public class DeleteExpiredUsersJob extends BaseJob {
   }
 
 
+  @Getter
+  @Setter
   static class User {
 
     private long userId;
     private String email;
-
-    public long getUserId() {
-      return userId;
-    }
-
-    public void setUserId(long userId) {
-      this.userId = userId;
-    }
-
-    public String getEmail() {
-      return email;
-    }
-
-    public void setEmail(String email) {
-      this.email = email;
-    }
   }
 
+  @Setter
+  @Getter
   static class ProjectOrganization {
 
     private Long projectId;
     private Long organizationId;
-
-    public Long getProjectId() {
-      return projectId;
-    }
-
-    public void setProjectId(Long projectId) {
-      this.projectId = projectId;
-    }
-
-    public Long getOrganizationId() {
-      return organizationId;
-    }
-
-    public void setOrganizationId(Long organizationId) {
-      this.organizationId = organizationId;
-    }
   }
 }

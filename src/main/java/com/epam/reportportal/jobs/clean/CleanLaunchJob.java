@@ -1,7 +1,6 @@
 package com.epam.reportportal.jobs.clean;
 
 import com.epam.reportportal.analyzer.index.IndexerServiceClient;
-import com.epam.reportportal.elastic.SearchEngineClient;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
@@ -42,15 +41,15 @@ public class CleanLaunchJob extends BaseCleanJob {
    */
   private static final String MOVE_ATTACHMENTS_QUERY =
       """
-      WITH moved_rows AS (
-        DELETE FROM attachment
-        WHERE launch_id IN (:ids)
-        RETURNING id, file_id, thumbnail_id, creation_date
-      )
-      INSERT INTO attachment_deletion (id, file_id, thumbnail_id, creation_attachment_date, deletion_date)
-      SELECT id, file_id, thumbnail_id, creation_date, NOW() AT TIME ZONE 'UTC'
-      FROM moved_rows
-      """;
+          WITH moved_rows AS (
+            DELETE FROM attachment
+            WHERE launch_id IN (:ids)
+            RETURNING id, file_id, thumbnail_id, creation_date
+          )
+          INSERT INTO attachment_deletion (id, file_id, thumbnail_id, creation_attachment_date, deletion_date)
+          SELECT id, file_id, thumbnail_id, creation_date, NOW() AT TIME ZONE 'UTC'
+          FROM moved_rows
+          """;
   /**
    * Moves attachments of the launches' TMS test executions to attachment_deletion, so the files are removed from the
    * storage by {@link CleanStorageJob}. The link rows are removed by the cascade from tms_attachment.
@@ -86,18 +85,15 @@ public class CleanLaunchJob extends BaseCleanJob {
   private final NamedParameterJdbcTemplate namedParameterJdbcTemplate;
   private final CleanLogJob cleanLogJob;
   private final IndexerServiceClient indexerServiceClient;
-  private final SearchEngineClient searchEngineClient;
 
   public CleanLaunchJob(
       @Value("${rp.environment.variable.batch-size:10000}") Integer batchSize,
       JdbcTemplate jdbcTemplate, NamedParameterJdbcTemplate namedParameterJdbcTemplate,
-      CleanLogJob cleanLogJob, IndexerServiceClient indexerServiceClient,
-      SearchEngineClient searchEngineClient) {
+      CleanLogJob cleanLogJob, IndexerServiceClient indexerServiceClient) {
     super(jdbcTemplate);
     this.namedParameterJdbcTemplate = namedParameterJdbcTemplate;
     this.cleanLogJob = cleanLogJob;
     this.indexerServiceClient = indexerServiceClient;
-    this.searchEngineClient = searchEngineClient;
     this.batchSize = batchSize > 65535 ? 65535 : batchSize;
   }
 
@@ -132,21 +128,10 @@ public class CleanLaunchJob extends BaseCleanJob {
           moveAttachments(launchIds, projectId);
           indexerServiceClient.removeFromIndexLessThanLaunchDate(projectId, lessThanDate);
           LOGGER.info("Send message for deletion to analyzer for project {}", projectId);
-          deleteLogsFromSearchEngineByLaunchIdsAndProjectId(launchIds, projectId);
-
         }
       }
     } catch (Exception e) {
       LOGGER.error("Error occurred while removing launches for project {}", projectId, e);
-    }
-  }
-
-
-  private void deleteLogsFromSearchEngineByLaunchIdsAndProjectId(List<Long> launchIds,
-      Long projectId) {
-    for (Long launchId : launchIds) {
-      searchEngineClient.deleteLogsByLaunchIdAndProjectId(launchId, projectId);
-      LOGGER.info("Delete logs from ES by launch {} and project {}", launchId, projectId);
     }
   }
 
@@ -164,8 +149,8 @@ public class CleanLaunchJob extends BaseCleanJob {
   /**
    * Removes the TMS data of manual launches that are about to be deleted. It must run before the launch delete: that
    * delete cascades to tms_test_case_execution and from there to the comments and their attachment links, after which
-   * the tms_attachment rows can no longer be found and would stay in the table and in the storage. Attachments go first,
-   * as they are found through the executions, and their links are removed by the cascade from tms_attachment.
+   * the tms_attachment rows can no longer be found and would stay in the table and in the storage. Attachments go
+   * first, as they are found through the executions, and their links are removed by the cascade from tms_attachment.
    */
   private void removeTmsData(List<Long> launchIds, Long projectId) {
     final Map<String, Object> params = Map.of(IDS_PARAM, launchIds);
