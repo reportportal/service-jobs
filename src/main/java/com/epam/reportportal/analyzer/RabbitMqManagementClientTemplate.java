@@ -42,7 +42,21 @@ public class RabbitMqManagementClientTemplate implements RabbitMqManagementClien
   public RabbitMqManagementClientTemplate(Client rabbitClient, String virtualHost) {
     this.rabbitClient = rabbitClient;
     this.virtualHost = virtualHost;
-    rabbitClient.createVhost(virtualHost);
+    createVhostIfMissing();
+  }
+
+  /**
+   * Creating a virtual host, like reading a single one, requires the {@code administrator} tag,
+   * while the virtual host list shows a {@code management} user every virtual host it has access
+   * to. Checking the list first lets a broker with a pre-created virtual host be used without
+   * broker-wide administrator rights.
+   */
+  private void createVhostIfMissing() {
+    boolean exists = ofNullable(rabbitClient.getVhosts()).stream().flatMap(List::stream)
+        .anyMatch(it -> virtualHost.equals(it.getName()));
+    if (!exists) {
+      rabbitClient.createVhost(virtualHost);
+    }
   }
 
   public List<ExchangeInfo> getAnalyzerExchangesInfo() {
