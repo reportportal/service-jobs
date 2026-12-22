@@ -1,15 +1,11 @@
 package com.epam.reportportal.jobs.clean;
 
 import com.epam.reportportal.analyzer.index.IndexerServiceClient;
-import com.epam.reportportal.elastic.SearchEngineClient;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
-import java.util.List;
-import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
@@ -18,9 +14,6 @@ import org.springframework.stereotype.Service;
  */
 @Service
 public class CleanLogJob extends BaseCleanJob {
-
-  private static final String PROJECT_ID_PARAM = "projectId";
-  private static final String START_TIME_PARAM = "startTime";
 
   private static final String DELETE_LOGS_QUERY = """
       DELETE FROM log
@@ -32,23 +25,15 @@ public class CleanLogJob extends BaseCleanJob {
                      )
                 ) IN (SELECT launch.id FROM launch WHERE launch.retention_policy = 'REGULAR');
       """;
-  private static final String SELECT_LAUNCH_ID_QUERY =
-      "SELECT id FROM launch WHERE project_id = :projectId AND start_time <= "
-          + ":startTime::TIMESTAMP;";
 
   private final CleanAttachmentJob cleanAttachmentJob;
   private final IndexerServiceClient indexerServiceClient;
-  private final SearchEngineClient searchEngineClient;
-  private final NamedParameterJdbcTemplate namedParameterJdbcTemplate;
 
   public CleanLogJob(JdbcTemplate jdbcTemplate, CleanAttachmentJob cleanAttachmentJob,
-      IndexerServiceClient indexerServiceClient, SearchEngineClient searchEngineClient,
-      NamedParameterJdbcTemplate namedParameterJdbcTemplate) {
+      IndexerServiceClient indexerServiceClient) {
     super(jdbcTemplate);
     this.cleanAttachmentJob = cleanAttachmentJob;
     this.indexerServiceClient = indexerServiceClient;
-    this.searchEngineClient = searchEngineClient;
-    this.namedParameterJdbcTemplate = namedParameterJdbcTemplate;
   }
 
   @Override
@@ -71,27 +56,8 @@ public class CleanLogJob extends BaseCleanJob {
       if (deleted > 0) {
         indexerServiceClient.removeFromIndexLessThanLogDate(projectId, lessThanDate);
         LOGGER.info("Send message for deletion to analyzer for project {}", projectId);
-
-        final List<Long> launchIds = getLaunchIds(projectId, lessThanDate);
-        if (!launchIds.isEmpty()) {
-          deleteLogsFromSearchEngineByLaunchIdsAndProjectId(launchIds, projectId);
-        }
       }
     });
     cleanAttachmentJob.moveAttachments();
-  }
-
-  private void deleteLogsFromSearchEngineByLaunchIdsAndProjectId(List<Long> launchIds,
-      Long projectId) {
-    for (Long launchId : launchIds) {
-      searchEngineClient.deleteLogsByLaunchIdAndProjectId(launchId, projectId);
-      LOGGER.info("Delete logs from ES by launch {} and project {}", launchId, projectId);
-    }
-  }
-
-  private List<Long> getLaunchIds(Long projectId, LocalDateTime lessThanDate) {
-    return namedParameterJdbcTemplate.queryForList(SELECT_LAUNCH_ID_QUERY,
-        Map.of(PROJECT_ID_PARAM, projectId, START_TIME_PARAM, lessThanDate), Long.class
-    );
   }
 }

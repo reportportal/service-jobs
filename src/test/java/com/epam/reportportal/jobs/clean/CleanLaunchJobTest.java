@@ -15,7 +15,6 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.epam.reportportal.analyzer.index.IndexerServiceClient;
-import com.epam.reportportal.elastic.SearchEngineClient;
 import java.lang.reflect.Field;
 import java.time.Duration;
 import java.time.LocalDateTime;
@@ -46,15 +45,13 @@ class CleanLaunchJobTest {
   private CleanLogJob cleanLogJob;
   @Mock
   private IndexerServiceClient indexerServiceClient;
-  @Mock
-  private SearchEngineClient searchEngineClient;
 
   private CleanLaunchJob job;
 
   @BeforeEach
   void setUp() {
     job = spy(new CleanLaunchJob(10000, jdbcTemplate, namedParameterJdbcTemplate, cleanLogJob,
-        indexerServiceClient, searchEngineClient));
+        indexerServiceClient));
     lenient().doReturn(Map.of(PROJECT_ID, Duration.ofDays(30)))
         .when(job).getProjectsWithAttribute(BaseCleanJob.KEEP_LAUNCHES);
     lenient().when(namedParameterJdbcTemplate.queryForList(contains("launch_type = 'MANUAL'"),
@@ -72,8 +69,7 @@ class CleanLaunchJobTest {
   }
 
   @Test
-  void executeWithExpiredLaunchesDeletesThemAndNotifiesAnalyzerAndSearchEngine()
-      throws Exception {
+  void executeWithExpiredLaunchesDeletesThemAndNotifiesAnalyzer() throws Exception {
     // 10 = automated, 20 = manual: the job does not distinguish them
     when(namedParameterJdbcTemplate.queryForList(eq(selectQuery()), anyMap(), eq(Long.class)))
         .thenReturn(List.of(10L, 20L));
@@ -90,8 +86,6 @@ class CleanLaunchJobTest {
         eq(Map.of("ids", List.of(10L, 20L))));
     verify(indexerServiceClient).removeFromIndexLessThanLaunchDate(eq(PROJECT_ID),
         any(LocalDateTime.class));
-    verify(searchEngineClient).deleteLogsByLaunchIdAndProjectId(10L, PROJECT_ID);
-    verify(searchEngineClient).deleteLogsByLaunchIdAndProjectId(20L, PROJECT_ID);
     verify(cleanLogJob).removeLogs();
   }
 

@@ -63,15 +63,6 @@ rp:
             project:
               core: 5
               max: 10
-#  searchengine:
-#    host: http://elasticsearch:9200
-#    username:
-#    password:
-
-  processing:
-    log:
-      maxBatchSize: 300
-      maxBatchTimeout: 1000 #milliseconds
 
   datasource:
     type: com.zaxxer.hikari.HikariDataSource
